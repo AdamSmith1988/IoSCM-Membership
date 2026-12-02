@@ -4,6 +4,7 @@ using IoSCM.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.EntityFrameworkCore;
+using Ioscm.Core;
 
 QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
 
@@ -65,15 +66,86 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
-
 app.UseHttpsRedirection();
 
 app.UseRouting();
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapStaticAssets();
 app.MapRazorPages()
    .WithStaticAssets();
+
+app.MapPost("/stripe/webhook", async (HttpRequest request, ApplicationDbContext db,
+    MembershipService membership, IConfiguration config, ILogger<Program> log) =>
+{
+    var json = await new StreamReader(request.Body).ReadToEndAsync();
+
+    Stripe.Event stripeEvent;
+    try
+    {
+        stripeEvent = Stripe.EventUtility.ConstructEvent(
+            json,
+            request.Headers["Stripe-Signature"],
+            config["Stripe:WebhookSecret"],
+            throwOnApiVersionMismatch: false);
+    }
+    catch (Stripe.StripeException ex)
+    {
+        log.LogWarning(ex, "Rejected Stripe webhook (bad signature)");
+        return Results.BadRequest();
+    }
+
+    if (stripeEvent.Type == "checkout.session.completed"
+        && stripeEvent.Data.Object is Stripe.Checkout.Session session
+        && session.PaymentStatus == "paid")
+    {
+        var order = await db.Orders.FirstOrDefaultAsync(o => o.StripeSessionId == session.Id);
+        if (order is null)
+        {
+            order = new Ioscm.Core.Entities.Order
+            {
+                UserId = session.Metadata["userId"],
+                StripeSessionId = session.Id,
+                CreatedAt = DateTimeOffset.UtcNow,
+                Items = { new Ioscm.Core.Entities.OrderItem { ProductId = int.Parse(session.Metadata["productId"]) } }
+            };
+            db.Orders.Add(order);
+            await db.SaveChangesAsync();
+        }
+
+        await membership.ApplyOrderAsync(order.Id);
+    }
+
+    return Results.Ok();
+});
+
+// DEV ONLY: stands in for the Stripe webhook until the Stripe CLI is approved.
+// Delete this block once real webhooks are working.
+if (app.Environment.IsDevelopment())
+{
+    app.MapGet("/dev/grant-membership", async (int productId, HttpContext http,
+        ApplicationDbContext db, Ioscm.Core.MembershipService membership,
+        UserManager<IdentityUser> users) =>
+    {
+        if (http.User.Identity?.IsAuthenticated != true)
+            return Results.Unauthorized();
+
+        var userId = users.GetUserId(http.User)!;
+
+        var order = new Ioscm.Core.Entities.Order
+        {
+            UserId = userId,
+            CreatedAt = DateTimeOffset.UtcNow,
+            Items = { new Ioscm.Core.Entities.OrderItem { ProductId = productId } }
+        };
+        db.Orders.Add(order);
+        await db.SaveChangesAsync();
+
+        var applied = await membership.ApplyOrderAsync(order.Id);
+        return Results.Ok(applied ? "Membership applied." : "Not applied (not a membership product?).");
+    });
+}
 
 app.Run();

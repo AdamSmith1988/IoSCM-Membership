@@ -27,4 +27,13 @@
     <ProjectReference Include="..\Ioscm.Core\Ioscm.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="Assets\blank_cert.jpg">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="Assets\ioscm_logo_new.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
 </Project>
