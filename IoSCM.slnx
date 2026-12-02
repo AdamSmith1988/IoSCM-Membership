@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Ioscm.Core/Ioscm.Core.csproj" />
+  <Project Path="Ioscm.Tests/Ioscm.Tests.csproj" />
+  <Project Path="IoSCM/IoSCM.csproj" />
+</Solution>
