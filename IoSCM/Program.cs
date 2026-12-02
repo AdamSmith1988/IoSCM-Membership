@@ -23,6 +23,7 @@ builder.Services.AddTransient<IEmailSender, MailKitEmailSender>();
 builder.Services.AddRazorPages();
 builder.Services.AddScoped<Ioscm.Core.IMembershipDb>(sp => sp.GetRequiredService<ApplicationDbContext>());
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<Ioscm.Core.MembershipService>();
 
 var app = builder.Build();
 
