@@ -21,6 +21,8 @@ builder.Services.AddDefaultIdentity<IdentityUser>(options => options.SignIn.Requ
 builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection("Email"));
 builder.Services.AddTransient<IEmailSender, MailKitEmailSender>();
 builder.Services.AddRazorPages();
+builder.Services.AddScoped<Ioscm.Core.IMembershipDb>(sp => sp.GetRequiredService<ApplicationDbContext>());
+builder.Services.AddSingleton(TimeProvider.System);
 
 var app = builder.Build();
 

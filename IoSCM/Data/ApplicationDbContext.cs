@@ -2,10 +2,10 @@
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
-namespace IoSCM.Data;   // keep whatever namespace the file already uses
+namespace IoSCM.Data;
 
 public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
-    : IdentityDbContext(options)
+    : IdentityDbContext(options), Ioscm.Core.IMembershipDb
 {
     public DbSet<Member> Members => Set<Member>();
     public DbSet<Product> Products => Set<Product>();
@@ -47,3 +47,4 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
         });
     }
 }
+
