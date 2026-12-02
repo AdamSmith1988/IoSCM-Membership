@@ -8,6 +8,8 @@ using Ioscm.Core;
 
 QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
 
+QuestPDF.Settings.EnableDetailedLayoutErrors = true;
+
 var builder = WebApplication.CreateBuilder(args);
 
 Stripe.StripeConfiguration.ApiKey = builder.Configuration["Stripe:SecretKey"];
@@ -27,6 +29,7 @@ builder.Services.AddRazorPages();
 builder.Services.AddScoped<Ioscm.Core.IMembershipDb>(sp => sp.GetRequiredService<ApplicationDbContext>());
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<Ioscm.Core.MembershipService>();
+builder.Services.AddScoped<IoSCM.Services.DocumentService>();
 
 var app = builder.Build();
 
@@ -78,7 +81,8 @@ app.MapRazorPages()
    .WithStaticAssets();
 
 app.MapPost("/stripe/webhook", async (HttpRequest request, ApplicationDbContext db,
-    MembershipService membership, IConfiguration config, ILogger<Program> log) =>
+    MembershipService membership, IoSCM.Services.DocumentService docs,
+    IConfiguration config, ILogger<Program> log) =>
 {
     var json = await new StreamReader(request.Body).ReadToEndAsync();
 
@@ -115,11 +119,30 @@ app.MapPost("/stripe/webhook", async (HttpRequest request, ApplicationDbContext 
             await db.SaveChangesAsync();
         }
 
-        await membership.ApplyOrderAsync(order.Id);
+        if (await membership.ApplyOrderAsync(order.Id))
+            await docs.GenerateAllAsync(order.UserId);
     }
 
     return Results.Ok();
 });
+
+// Member downloads: users can only ever reach their own files
+app.MapGet("/documents/{kind}", async (string kind, HttpContext http,
+    ApplicationDbContext db, IoSCM.Services.DocumentService docs, UserManager<IdentityUser> users) =>
+{
+    var member = await db.Members.FindAsync(users.GetUserId(http.User));
+    var file = kind switch
+    {
+        "certificate" => member?.CertificatePath,
+        "letter" => member?.LetterPath,
+        _ => null
+    };
+    if (string.IsNullOrEmpty(file)) return Results.NotFound();
+
+    // GetFileName strips any path parts, so only files in the private folder can be served
+    var path = Path.Combine(docs.PrivateDir, Path.GetFileName(file));
+    return File.Exists(path) ? Results.File(path, "application/pdf") : Results.NotFound();
+}).RequireAuthorization();
 
 // DEV ONLY: stands in for the Stripe webhook until the Stripe CLI is approved.
 // Delete this block once real webhooks are working.
@@ -127,6 +150,7 @@ if (app.Environment.IsDevelopment())
 {
     app.MapGet("/dev/grant-membership", async (int productId, HttpContext http,
         ApplicationDbContext db, Ioscm.Core.MembershipService membership,
+        IoSCM.Services.DocumentService docs,
         UserManager<IdentityUser> users) =>
     {
         if (http.User.Identity?.IsAuthenticated != true)
@@ -144,6 +168,7 @@ if (app.Environment.IsDevelopment())
         await db.SaveChangesAsync();
 
         var applied = await membership.ApplyOrderAsync(order.Id);
+        if (applied) await docs.GenerateAllAsync(userId);
         return Results.Ok(applied ? "Membership applied." : "Not applied (not a membership product?).");
     });
 }

@@ -20,6 +20,15 @@
         <strong>Current grade:</strong> @(Model.Member.Grade is { } g ? GradeInfo.Display(g) : "-")
         &nbsp; <strong>Expires:</strong> @exp.ToString("d MMMM yyyy")
     </p>
+
+    @if (!string.IsNullOrEmpty(Model.Member.LetterPath))
+    {
+        <p><a href="/documents/letter" target="_blank">Acceptance letter (PDF)</a></p>
+    }
+    @if (!string.IsNullOrEmpty(Model.Member.CertificatePath))
+    {
+        <p><a href="/documents/certificate" target="_blank">Membership certificate (PDF)</a></p>
+    }
 }
 
 <div class="row">
