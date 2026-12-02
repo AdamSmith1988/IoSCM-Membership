@@ -1,6 +1,11 @@
+using Ioscm.Core.Entities;
 using IoSCM.Data;
+using IoSCM.Services;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.EntityFrameworkCore;
+
+QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -12,6 +17,9 @@ builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 
 builder.Services.AddDefaultIdentity<IdentityUser>(options => options.SignIn.RequireConfirmedAccount = true)
     .AddEntityFrameworkStores<ApplicationDbContext>();
+
+builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection("Email"));
+builder.Services.AddTransient<IEmailSender, MailKitEmailSender>();
 builder.Services.AddRazorPages();
 
 var app = builder.Build();
@@ -24,9 +32,34 @@ if (app.Environment.IsDevelopment())
 else
 {
     app.UseExceptionHandler("/Error");
-    // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
     app.UseHsts();
 }
+
+// Temporary dev seed: remove once products are managed in an admin screen
+using (var scope = app.Services.CreateScope())
+{
+    try
+    {
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        if (!db.Products.Any())
+        {
+            db.Products.AddRange(
+                new Product { Name = "Member", Grade = Grade.Member, Price = 0, IsPublished = true, IsMembershipProduct = true },
+                new Product { Name = "Associate", Grade = Grade.Associate, Price = 0, IsPublished = true, IsMembershipProduct = true },
+                new Product { Name = "Expert", Grade = Grade.Expert, Price = 0, IsPublished = true, IsMembershipProduct = true },
+                new Product { Name = "Professional", Grade = Grade.Professional, Price = 0, IsPublished = true, IsMembershipProduct = true },
+                new Product { Name = "Fellow", Grade = Grade.Fellow, Price = 0, IsPublished = true, IsMembershipProduct = true },
+                new Product { Name = "Certified", Grade = Grade.Certified, Price = 0, IsPublished = true, IsMembershipProduct = true },
+                new Product { Name = "Global Member", Grade = Grade.GlobalMember, Price = 0, IsPublished = true, IsMembershipProduct = true });
+            db.SaveChanges();
+        }
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine("SEED FAILED: " + ex);
+    }
+}
+
 
 app.UseHttpsRedirection();
 
