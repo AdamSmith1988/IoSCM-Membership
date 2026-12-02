@@ -1,0 +1,41 @@
+﻿@page
+@using Ioscm.Core.Entities
+@model IoSCM.Pages.MembershipModel
+@{ ViewData["Title"] = "Membership"; }
+
+<h1>Membership</h1>
+
+@if (Model.Status == "success")
+{
+    <div class="alert alert-success">Thank you! Your membership is being activated. Refresh in a few seconds if it isn't showing below.</div>
+}
+@if (Model.Status == "cancelled")
+{
+    <div class="alert alert-warning">Payment cancelled. You haven't been charged.</div>
+}
+
+@if (Model.Member?.Expiry is { } exp)
+{
+    <p>
+        <strong>Current grade:</strong> @(Model.Member.Grade is { } g ? GradeInfo.Display(g) : "-")
+        &nbsp; <strong>Expires:</strong> @exp.ToString("d MMMM yyyy")
+    </p>
+}
+
+<div class="row">
+@foreach (var p in Model.Products)
+{
+    <div class="col-md-4 mb-3">
+        <div class="card">
+            <div class="card-body">
+                <h5 class="card-title">@p.Name</h5>
+                <p class="card-text">£@p.Price.ToString("0.00") / year</p>
+                <form method="post">
+                    <input type="hidden" name="productId" value="@p.Id" />
+                    <button class="btn btn-primary">Buy</button>
+                </form>
+            </div>
+        </div>
+    </div>
+}
+</div>
