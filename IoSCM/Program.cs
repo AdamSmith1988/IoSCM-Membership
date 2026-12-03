@@ -8,8 +8,6 @@ using Ioscm.Core;
 
 QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
 
-QuestPDF.Settings.EnableDetailedLayoutErrors = true;
-
 var builder = WebApplication.CreateBuilder(args);
 
 Stripe.StripeConfiguration.ApiKey = builder.Configuration["Stripe:SecretKey"];
@@ -116,7 +114,16 @@ app.MapPost("/stripe/webhook", async (HttpRequest request, ApplicationDbContext 
                 Items = { new Ioscm.Core.Entities.OrderItem { ProductId = int.Parse(session.Metadata["productId"]) } }
             };
             db.Orders.Add(order);
-            await db.SaveChangesAsync();
+            try
+            {
+                await db.SaveChangesAsync();
+            }
+            catch (DbUpdateException)
+            {
+                // The member's return page created this order first: use that one
+                db.ChangeTracker.Clear();
+                order = await db.Orders.FirstAsync(o => o.StripeSessionId == session.Id);
+            }
         }
 
         if (await membership.ApplyOrderAsync(order.Id))
@@ -143,34 +150,5 @@ app.MapGet("/documents/{kind}", async (string kind, HttpContext http,
     var path = Path.Combine(docs.PrivateDir, Path.GetFileName(file));
     return File.Exists(path) ? Results.File(path, "application/pdf") : Results.NotFound();
 }).RequireAuthorization();
-
-// DEV ONLY: stands in for the Stripe webhook until the Stripe CLI is approved.
-// Delete this block once real webhooks are working.
-if (app.Environment.IsDevelopment())
-{
-    app.MapGet("/dev/grant-membership", async (int productId, HttpContext http,
-        ApplicationDbContext db, Ioscm.Core.MembershipService membership,
-        IoSCM.Services.DocumentService docs,
-        UserManager<IdentityUser> users) =>
-    {
-        if (http.User.Identity?.IsAuthenticated != true)
-            return Results.Unauthorized();
-
-        var userId = users.GetUserId(http.User)!;
-
-        var order = new Ioscm.Core.Entities.Order
-        {
-            UserId = userId,
-            CreatedAt = DateTimeOffset.UtcNow,
-            Items = { new Ioscm.Core.Entities.OrderItem { ProductId = productId } }
-        };
-        db.Orders.Add(order);
-        await db.SaveChangesAsync();
-
-        var applied = await membership.ApplyOrderAsync(order.Id);
-        if (applied) await docs.GenerateAllAsync(userId);
-        return Results.Ok(applied ? "Membership applied." : "Not applied (not a membership product?).");
-    });
-}
 
 app.Run();
