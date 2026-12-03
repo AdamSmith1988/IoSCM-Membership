@@ -19,6 +19,7 @@ builder.Services.AddDbContext<ApplicationDbContext>(options =>
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 
 builder.Services.AddDefaultIdentity<IdentityUser>(options => options.SignIn.RequireConfirmedAccount = true)
+    .AddRoles<IdentityRole>()
     .AddEntityFrameworkStores<ApplicationDbContext>();
 
 builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection("Email"));
@@ -67,12 +68,37 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
+// Admin role: users whose email is listed in config under Admin:Emails
+using (var scope = app.Services.CreateScope())
+{
+    try
+    {
+        var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+        var um = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
+
+        if (!await roles.RoleExistsAsync("Admin"))
+            await roles.CreateAsync(new IdentityRole("Admin"));
+
+        foreach (var email in app.Configuration.GetSection("Admin:Emails").Get<string[]>() ?? [])
+        {
+            var u = await um.FindByEmailAsync(email);
+            if (u is not null && !await um.IsInRoleAsync(u, "Admin"))
+                await um.AddToRoleAsync(u, "Admin");
+        }
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine("ROLE SEED FAILED: " + ex);
+    }
+}
+
 app.UseHttpsRedirection();
 
 app.UseRouting();
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<IoSCM.Services.MembershipAccessMiddleware>();
 
 app.MapStaticAssets();
 app.MapRazorPages()
