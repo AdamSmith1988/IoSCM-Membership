@@ -111,7 +111,7 @@ public class MembershipModel(
                 }
                 catch (DbUpdateException)
                 {
-                    // The webhook created it first: use that one
+                    // The webhook created it first: use that oonee
                     db.ChangeTracker.Clear();
                     order = await db.Orders.FirstAsync(o => o.StripeSessionId == session.Id);
                 }
