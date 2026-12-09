@@ -16,19 +16,23 @@ public class MembershipModel(
     UserManager<IdentityUser> users,
     MembershipService membership,
     DocumentService docs,
+    TimeProvider clock,
     ILogger<MembershipModel> log) : PageModel
 {
+    public const int WarnDays = 30;
+
     public List<Product> Products { get; set; } = new();
     public Member? Member { get; set; }
     public string? Status { get; set; }
+    public Product? RenewalProduct { get; set; }
+    public int? DaysLeft { get; set; }
+    public bool IsExpired { get; set; }
 
     public async Task OnGetAsync(string? status, string? session_id)
     {
         Status = status;
         var userId = users.GetUserId(User)!;
 
-        // Back from Stripe: confirm the payment directly, so the member sees
-        // their membership straight away even if the webhook is delayed.
         if (status == "success" && !string.IsNullOrEmpty(session_id))
             await ConfirmPaymentAsync(session_id, userId);
 
@@ -37,6 +41,14 @@ public class MembershipModel(
             .OrderBy(p => p.Price)
             .ToListAsync();
         Member = await db.Members.FindAsync(userId);
+
+        if (Member?.Expiry is { } expiry)
+        {
+            var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+            DaysLeft = expiry.DayNumber - today.DayNumber;
+            IsExpired = expiry < today;              // active on the expiry date itself
+            RenewalProduct = await membership.GetRenewalProductAsync(Member);
+        }
     }
 
     public async Task<IActionResult> OnPostAsync(int productId)
@@ -52,7 +64,6 @@ public class MembershipModel(
         {
             Mode = "payment",
             CustomerEmail = User.Identity?.Name,
-            // Stripe replaces {CHECKOUT_SESSION_ID} with the real session id
             SuccessUrl = baseUrl + "/Membership?status=success&session_id={CHECKOUT_SESSION_ID}",
             CancelUrl = baseUrl + "/Membership?status=cancelled",
             Metadata = new Dictionary<string, string>
@@ -86,11 +97,9 @@ public class MembershipModel(
     {
         try
         {
-            // Ask Stripe directly: a member can't fake this by editing the URL
             var session = await new Stripe.Checkout.SessionService().GetAsync(sessionId);
             if (session.PaymentStatus != "paid") return;
 
-            // Only confirm your own payment
             if (!session.Metadata.TryGetValue("userId", out var owner) || owner != userId) return;
             if (!session.Metadata.TryGetValue("productId", out var pid) || !int.TryParse(pid, out var productId)) return;
 
@@ -111,7 +120,6 @@ public class MembershipModel(
                 }
                 catch (DbUpdateException)
                 {
-                    // The webhook created it first: use that ooneeer
                     db.ChangeTracker.Clear();
                     order = await db.Orders.FirstAsync(o => o.StripeSessionId == session.Id);
                 }

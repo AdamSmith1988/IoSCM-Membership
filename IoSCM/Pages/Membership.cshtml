@@ -1,13 +1,16 @@
 ﻿@page
 @using Ioscm.Core.Entities
 @model IoSCM.Pages.MembershipModel
-@{ ViewData["Title"] = "Membership"; }
+@{
+    ViewData["Title"] = "Membership";
+}
 
 <h1>Membership</h1>
+<p><a asp-page="/Profile">Complete your profile</a></p>
 
 @if (Model.Status == "success")
 {
-    <div class="alert alert-success">Thank you! Your membership is being activated. Refresh in a few seconds if it isn't showing below.</div>
+    <div class="alert alert-success">Thank you! Your membership has been updated.</div>
 }
 @if (Model.Status == "cancelled")
 {
@@ -16,9 +19,50 @@
 
 @if (Model.Member?.Expiry is { } exp)
 {
+    @if (Model.IsExpired || Model.DaysLeft <= IoSCM.Pages.MembershipModel.WarnDays)
+    {
+        <div class="alert @(Model.IsExpired ? "alert-danger" : "alert-warning")">
+            <p class="mb-2">
+                @if (Model.IsExpired)
+                {
+                    <strong>Your membership expired on @exp.ToString("d MMMM yyyy").</strong>
+                }
+                else if (Model.DaysLeft == 0)
+                {
+                    <strong>Your membership expires today.</strong>
+                }
+                else
+                {
+                    <strong>Your membership expires in @Model.DaysLeft day@(Model.DaysLeft == 1 ? "" : "s") (@exp.ToString("d MMMM yyyy")).</strong>
+                }
+            </p>
+            @if (Model.RenewalProduct is { } rp)
+            {
+                <form method="post" class="mb-0">
+                    <input type="hidden" name="productId" value="@rp.Id" />
+                    <button class="btn @(Model.IsExpired ? "btn-danger" : "btn-warning")">
+                        Renew @rp.Name membership – £@rp.Price.ToString("0.00")
+                    </button>
+                </form>
+                @if (!Model.IsExpired)
+                {
+                    <small>Renewing early adds a full year after your current expiry date, so you lose nothing.</small>
+                }
+            }
+            else
+            {
+                <p class="mb-0">Please contact support to renew your membership.</p>
+            }
+        </div>
+    }
+
     <p>
         <strong>Current grade:</strong> @(Model.Member.Grade is { } g ? GradeInfo.Display(g) : "-")
         &nbsp; <strong>Expires:</strong> @exp.ToString("d MMMM yyyy")
+        @if (Model.IsExpired)
+        {
+            <strong class="text-danger">(EXPIRED)</strong>
+        }
     </p>
 
     @if (!string.IsNullOrEmpty(Model.Member.LetterPath))
@@ -31,20 +75,21 @@
     }
 }
 
+<h2 class="h4 mt-4">@(Model.Member is null ? "Choose a membership" : "Change grade")</h2>
 <div class="row">
-@foreach (var p in Model.Products)
-{
-    <div class="col-md-4 mb-3">
-        <div class="card">
-            <div class="card-body">
-                <h5 class="card-title">@p.Name</h5>
-                <p class="card-text">£@p.Price.ToString("0.00") / year</p>
-                <form method="post">
-                    <input type="hidden" name="productId" value="@p.Id" />
-                    <button class="btn btn-primary">Buy</button>
-                </form>
+    @foreach (var p in Model.Products)
+    {
+        <div class="col-md-4 mb-3">
+            <div class="card">
+                <div class="card-body">
+                    <h5 class="card-title">@p.Name</h5>
+                    <p class="card-text">£@p.Price.ToString("0.00") / year</p>
+                    <form method="post">
+                        <input type="hidden" name="productId" value="@p.Id" />
+                        <button class="btn btn-primary">Buy</button>
+                    </form>
+                </div>
             </div>
         </div>
-    </div>
-}
+    }
 </div>
