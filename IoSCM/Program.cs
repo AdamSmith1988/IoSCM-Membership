@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.EntityFrameworkCore;
 using Ioscm.Core;
+using Hangfire;
 
 QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
 
@@ -29,6 +30,14 @@ builder.Services.AddScoped<Ioscm.Core.IMembershipDb>(sp => sp.GetRequiredService
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<Ioscm.Core.MembershipService>();
 builder.Services.AddScoped<IoSCM.Services.DocumentService>();
+
+builder.Services.AddHangfire(c => c
+    .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
+    .UseSimpleAssemblyNameTypeSerializer()
+    .UseRecommendedSerializerSettings()
+    .UseSqlServerStorage(connectionString));
+builder.Services.AddHangfireServer();
+builder.Services.AddScoped<IoSCM.Services.ExpiryReminderService>();
 
 var app = builder.Build();
 
@@ -99,6 +108,11 @@ app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseMiddleware<IoSCM.Services.MembershipAccessMiddleware>();
+
+app.MapHangfireDashboard("/hangfire", new DashboardOptions
+{
+    Authorization = new[] { new IoSCM.Services.HangfireAdminFilter() }
+});
 
 app.MapStaticAssets();
 app.MapRazorPages()
@@ -176,5 +190,9 @@ app.MapGet("/documents/{kind}", async (string kind, HttpContext http,
     var path = Path.Combine(docs.PrivateDir, Path.GetFileName(file));
     return File.Exists(path) ? Results.File(path, "application/pdf") : Results.NotFound();
 }).RequireAuthorization();
+
+app.Services.GetRequiredService<IRecurringJobManager>()
+    .AddOrUpdate<IoSCM.Services.ExpiryReminderService>(
+        "preexpiry-emails", s => s.SendAsync(), Cron.Daily(8));   // 08:00 UTC
 
 app.Run();
